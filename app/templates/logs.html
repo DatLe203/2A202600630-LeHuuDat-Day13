@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Day 13 - Log Pipeline & Observability Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0b0f19;
+            --bg-secondary: #161d30;
+            --bg-card: #1f2a45;
+            --border-color: #2e3c60;
+            --text-primary: #f3f4f6;
+            --text-secondary: #9ca3af;
+            --accent-blue: #3b82f6;
+            --accent-purple: #8b5cf6;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-orange: #f59e0b;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.5;
+            padding: 2rem;
+        }
+
+        header {
+            margin-bottom: 2.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 1.5rem;
+        }
+
+        h1 {
+            font-size: 2rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #60a5fa, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .subtitle {
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+            margin-top: 0.25rem;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+            color: white;
+            border: none;
+            padding: 0.6rem 1.2rem;
+            border-radius: 0.375rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.25);
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 16px rgba(59, 130, 246, 0.35);
+        }
+
+        .grid-container {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 2rem;
+        }
+
+        /* Stats Cards */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+
+        .stat-card {
+            background-color: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stat-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+            background-color: var(--accent-blue);
+        }
+
+        .stat-card.errors::before { background-color: var(--accent-red); }
+        .stat-card.pii::before { background-color: var(--accent-orange); }
+        .stat-card.cids::before { background-color: var(--accent-purple); }
+
+        .stat-title {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 800;
+            margin-top: 0.5rem;
+        }
+
+        /* Pipeline Visualizer */
+        .card {
+            background-color: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+        }
+
+        .card-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .pipeline-flow {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 1.5rem;
+            padding: 2rem 1rem;
+            background-color: rgba(11, 15, 25, 0.6);
+            border-radius: 0.5rem;
+            border: 1px dashed var(--border-color);
+            margin-bottom: 1.5rem;
+        }
+
+        .pipeline-node {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            padding: 0.75rem 1.2rem;
+            border-radius: 0.5rem;
+            text-align: center;
+            min-width: 140px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.15);
+        }
+
+        .pipeline-node:hover {
+            border-color: var(--accent-blue);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 16px rgba(59, 130, 246, 0.2);
+        }
+
+        .pipeline-node.active {
+            border-color: var(--accent-purple);
+            box-shadow: 0 0 12px rgba(139, 92, 246, 0.4);
+            background: linear-gradient(135deg, var(--bg-card), rgba(139, 92, 246, 0.1));
+        }
+
+        .pipeline-node.pii-scrubber {
+            border-color: var(--accent-orange);
+        }
+        .pipeline-node.pii-scrubber.active {
+            box-shadow: 0 0 12px rgba(245, 158, 11, 0.4);
+            background: linear-gradient(135deg, var(--bg-card), rgba(245, 158, 11, 0.1));
+        }
+
+        .node-name {
+            font-weight: 600;
+            font-size: 0.85rem;
+        }
+
+        .node-type {
+            font-size: 0.7rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+            text-transform: uppercase;
+        }
+
+        .arrow {
+            color: var(--border-color);
+            font-weight: bold;
+            font-size: 1.2rem;
+        }
+
+        .node-detail-panel {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 0.5rem;
+            padding: 1.25rem;
+            margin-top: 1rem;
+        }
+
+        .node-detail-title {
+            font-weight: 700;
+            font-size: 0.95rem;
+            margin-bottom: 0.5rem;
+            color: var(--accent-blue);
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .node-detail-desc {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .code-preview {
+            background-color: #0b0f19;
+            padding: 0.75rem;
+            border-radius: 0.375rem;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.8rem;
+            overflow-x: auto;
+            border: 1px solid var(--border-color);
+        }
+
+        /* Logs Table */
+        .controls-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .search-input {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 0.5rem 1rem;
+            border-radius: 0.375rem;
+            font-size: 0.9rem;
+            width: 300px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-blue);
+        }
+
+        .filters {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .filter-btn {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            padding: 0.4rem 0.8rem;
+            border-radius: 0.375rem;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .filter-btn:hover, .filter-btn.active {
+            border-color: var(--accent-blue);
+            color: white;
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+
+        .logs-container {
+            max-height: 500px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 0.5rem;
+        }
+
+        .log-row {
+            border-bottom: 1px solid var(--border-color);
+            background-color: var(--bg-secondary);
+            transition: background-color 0.15s;
+        }
+
+        .log-row:last-child {
+            border-bottom: none;
+        }
+
+        .log-row:hover {
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+
+        .log-header {
+            display: grid;
+            grid-template-columns: 180px 80px 100px 150px 1fr auto;
+            align-items: center;
+            padding: 0.75rem 1rem;
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+
+        .log-ts {
+            color: var(--text-secondary);
+            font-family: 'Fira Code', monospace;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 0.2rem 0.5rem;
+            border-radius: 0.25rem;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            text-align: center;
+            width: fit-content;
+        }
+
+        .badge-info { background-color: rgba(59, 130, 246, 0.15); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.3); }
+        .badge-warn { background-color: rgba(245, 158, 11, 0.15); color: #fde047; border: 1px solid rgba(245, 158, 11, 0.3); }
+        .badge-error { background-color: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); }
+
+        .log-service {
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+
+        .log-cid {
+            font-family: 'Fira Code', monospace;
+            color: var(--accent-purple);
+            font-size: 0.8rem;
+        }
+
+        .log-event {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            padding-right: 1rem;
+        }
+
+        .redacted-tag {
+            background-color: rgba(245, 158, 11, 0.2);
+            color: #fbbf24;
+            padding: 0.1rem 0.3rem;
+            border-radius: 0.25rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            border: 1px solid rgba(245, 158, 11, 0.4);
+            font-family: 'Fira Code', monospace;
+        }
+
+        .expand-icon {
+            color: var(--text-secondary);
+            transition: transform 0.2s;
+        }
+
+        .log-row.open .expand-icon {
+            transform: rotate(90deg);
+        }
+
+        .log-detail {
+            display: none;
+            padding: 1rem;
+            background-color: rgba(11, 15, 25, 0.4);
+            border-top: 1px solid rgba(46, 60, 96, 0.5);
+            font-size: 0.8rem;
+        }
+
+        .log-row.open .log-detail {
+            display: block;
+        }
+
+        .detail-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .detail-item {
+            background-color: var(--bg-card);
+            padding: 0.75rem;
+            border-radius: 0.375rem;
+            border: 1px solid var(--border-color);
+        }
+
+        .detail-label {
+            font-size: 0.7rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            font-weight: 700;
+            margin-bottom: 0.25rem;
+        }
+
+        .detail-val {
+            font-family: 'Fira Code', monospace;
+            word-break: break-all;
+        }
+
+        .raw-json-title {
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            color: var(--text-secondary);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.5rem;
+        }
+
+        .tab {
+            color: var(--text-secondary);
+            font-weight: 600;
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+            border-radius: 0.375rem 0.375rem 0 0;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+            margin-bottom: -0.6rem;
+        }
+
+        .tab:hover {
+            color: var(--text-primary);
+        }
+
+        .tab.active {
+            color: var(--accent-blue);
+            border: 1px solid var(--border-color);
+            border-bottom-color: var(--bg-primary);
+            background-color: var(--bg-primary);
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <h1>⚡ Day 13 Observability Pipeline</h1>
+            <div class="subtitle">Interactive Logging, PII Scrubbing, & Correlation ID Visualizer</div>
+        </div>
+        <button class="btn" onclick="fetchLogs()">🔄 Refresh Data</button>
+    </header>
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <span class="stat-title">Total Logs</span>
+            <span class="stat-value" id="stat-total">0</span>
+        </div>
+        <div class="stat-card errors">
+            <span class="stat-title">Errors Detected</span>
+            <span class="stat-value" id="stat-errors">0</span>
+        </div>
+        <div class="stat-card pii">
+            <span class="stat-title">PII Redacted Hits</span>
+            <span class="stat-value" id="stat-pii">0</span>
+        </div>
+        <div class="stat-card cids">
+            <span class="stat-title">Unique Correlation IDs</span>
+            <span class="stat-value" id="stat-cids">0</span>
+        </div>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('pipeline')">Pipeline Flow Visualizer</div>
+        <div class="tab" onclick="switchTab('logs')">Live Log Inspector</div>
+        <div class="tab" onclick="switchTab('metrics')">Metrics & Alerts Dashboard</div>
+    </div>
+
+    <div class="grid-container">
+        <!-- Pipeline Tab -->
+        <div id="tab-pipeline" class="tab-content active">
+            <div class="card">
+                <div class="card-title">🔍 Interactive Log Processing Pipeline</div>
+                <p style="color: var(--text-secondary); margin-bottom: 1.5rem; font-size: 0.9rem;">
+                    Click on any stage in the pipeline to see how structure, context, and PII scrubbing rules are applied.
+                </p>
+
+                <div class="pipeline-flow">
+                    <div class="pipeline-node active" onclick="showNodeDetail('http')" id="node-http">
+                        <div class="node-name">HTTP Request</div>
+                        <div class="node-type">Entrypoint</div>
+                    </div>
+                    <div class="arrow">➡️</div>
+                    <div class="pipeline-node" onclick="showNodeDetail('middleware')" id="node-middleware">
+                        <div class="node-name">Correlation Middleware</div>
+                        <div class="node-type">Middleware</div>
+                    </div>
+                    <div class="arrow">➡️</div>
+                    <div class="pipeline-node" onclick="showNodeDetail('context')" id="node-context">
+                        <div class="node-name">Context Binder</div>
+                        <div class="node-type">ContextVars</div>
+                    </div>
+                    <div class="arrow">➡️</div>
+                    <div class="pipeline-node pii-scrubber" onclick="showNodeDetail('pii')" id="node-pii">
+                        <div class="node-name">🛡️ PII Scrubber</div>
+                        <div class="node-type">Structlog Processor</div>
+                    </div>
+                    <div class="arrow">➡️</div>
+                    <div class="pipeline-node" onclick="showNodeDetail('file')" id="node-file">
+                        <div class="node-name">JSONL File Writer</div>
+                        <div class="node-type">File Output</div>
+                    </div>
+                </div>
+
+                <div class="node-detail-panel">
+                    <div class="node-detail-title" id="detail-title">HTTP Request</div>
+                    <div class="node-detail-desc" id="detail-desc">
+                        A client initiates a request to the FastAPI application, containing headers and request bodies that may contain raw sensitive PII data.
+                    </div>
+                    <div class="raw-json-title">Mock Pipeline Data Transition</div>
+                    <pre class="code-preview"><code id="detail-code">{
+  "body": {
+    "message": "My email is student@vinuni.edu.vn and credit card is 4111-2222-3333-4444",
+    "user_id": "usr_9988",
+    "session_id": "sess_abc123"
+  }
+}</code></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Logs Inspector Tab -->
+        <div id="tab-logs" class="tab-content">
+            <div class="card">
+                <div class="controls-row">
+                    <input type="text" class="search-input" id="search-bar" placeholder="Search event or correlation ID..." oninput="filterLogs()">
+                    <div class="filters">
+                        <button class="filter-btn active" id="btn-all" onclick="setFilter('ALL')">All</button>
+                        <button class="filter-btn" id="btn-info" onclick="setFilter('INFO')">Info</button>
+                        <button class="filter-btn" id="btn-warning" onclick="setFilter('WARNING')">Warning</button>
+                        <button class="filter-btn" id="btn-error" onclick="setFilter('ERROR')">Error</button>
+                    </div>
+                </div>
+
+                <div class="logs-container">
+                    <div id="logs-list">
+                        <!-- Log rows injected dynamically -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Metrics & Alerts Tab -->
+        <div id="tab-metrics" class="tab-content">
+            <!-- Incident Control Panel -->
+            <div class="card" style="margin-bottom: 2rem;">
+                <div class="card-title">🚨 Incident Injection & Simulation Control</div>
+                <p style="color: var(--text-secondary); margin-bottom: 1.5rem; font-size: 0.9rem;">
+                    Inject system errors and performance anomalies to test if alerting conditions and dashboards react correctly.
+                </p>
+                <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                    <button id="btn-inc-rag_slow" class="btn" onclick="toggleIncident('rag_slow')" style="background: var(--bg-card); border: 1px solid var(--accent-orange); color: var(--accent-orange); box-shadow: none;">
+                        ⚠️ Inject RAG Slow Incident (latency_p95 > 5s)
+                    </button>
+                    <button id="btn-inc-tool_fail" class="btn" onclick="toggleIncident('tool_fail')" style="background: var(--bg-card); border: 1px solid var(--accent-red); color: var(--accent-red); box-shadow: none;">
+                        🔥 Inject Tool Fail Incident (error_rate > 5%)
+                    </button>
+                    <button id="btn-inc-cost_spike" class="btn" onclick="toggleIncident('cost_spike')" style="background: var(--bg-card); border: 1px solid var(--accent-purple); color: var(--accent-purple); box-shadow: none;">
+                        💸 Inject Cost Spike Incident (hourly_cost spike)
+                    </button>
+                </div>
+            </div>
+
+            <!-- 6-Panel Dashboard Layout -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+                <!-- Panel 1: Latency P50/P95/P99 -->
+                <div class="card">
+                    <div class="card-title" style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+                        <span>⏱️ Latency Percentiles (SLO: P95 < 2s)</span>
+                        <span id="slo-latency-status" class="badge badge-info" style="font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 4px;">N/A</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-around; align-items: center; height: 120px;">
+                        <div style="text-align: center;">
+                            <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700;">P50 (Median)</div>
+                            <div id="metric-p50" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-blue);">0ms</div>
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700;">P95 (Tail)</div>
+                            <div id="metric-p95" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-orange);">0ms</div>
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700;">P99 (Worst)</div>
+                            <div id="metric-p99" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-red);">0ms</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Panel 2: Traffic -->
+                <div class="card">
+                    <div class="card-title">📈 System Traffic</div>
+                    <div style="display: flex; flex-direction: column; justify-content: center; align-items: center; height: 120px;">
+                        <div id="metric-traffic" style="font-size: 2.5rem; font-weight: 800; color: var(--accent-blue);">0</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">Total Request Count</div>
+                    </div>
+                </div>
+
+                <!-- Panel 3: Error Rate & Breakdown -->
+                <div class="card">
+                    <div class="card-title" style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+                        <span>🚫 Error Rate & Breakdown (SLO < 5%)</span>
+                        <span id="slo-error-status" class="badge badge-info" style="font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 4px;">N/A</span>
+                    </div>
+                    <div style="display: flex; gap: 1rem; align-items: center; height: 120px;">
+                        <div style="text-align: center; width: 40%;">
+                            <div id="metric-error-rate" style="font-size: 2rem; font-weight: 800; color: var(--accent-green);">0.0%</div>
+                            <div style="font-size: 0.7rem; color: var(--text-secondary); font-weight: 700; text-transform: uppercase;">Avg Error Rate</div>
+                        </div>
+                        <div style="flex-grow: 1; border-left: 1px solid var(--border-color); padding-left: 1rem; overflow-y: auto; max-height: 100px;">
+                            <div style="font-size: 0.75rem; font-weight: 700; margin-bottom: 0.25rem;">Errors by Exception Type:</div>
+                            <div id="metric-error-breakdown" style="font-family: 'Fira Code', monospace; font-size: 0.75rem; color: var(--text-secondary);">
+                                No errors detected.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Panel 4: Cost over Time -->
+                <div class="card">
+                    <div class="card-title">💳 LLM Infrastructure Cost</div>
+                    <div style="display: flex; justify-content: space-around; align-items: center; height: 120px;">
+                        <div style="text-align: center;">
+                            <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700;">Total Cost</div>
+                            <div id="metric-total-cost" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-purple);">$0.0000</div>
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700;">Avg Cost/Req</div>
+                            <div id="metric-avg-cost" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-blue);">$0.0000</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Panel 5: Tokens In/Out -->
+                <div class="card">
+                    <div class="card-title">🔠 Token Consumption</div>
+                    <div style="display: flex; justify-content: space-around; align-items: center; height: 120px;">
+                        <div style="text-align: center;">
+                            <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700;">Tokens In (Prompt)</div>
+                            <div id="metric-tokens-in" style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary);">0</div>
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700;">Tokens Out (Completion)</div>
+                            <div id="metric-tokens-out" style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary);">0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Panel 6: Heuristic Quality Score -->
+                <div class="card">
+                    <div class="card-title" style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+                        <span>🎯 Answer Quality Proxy (SLO > 0.75)</span>
+                        <span id="slo-quality-status" class="badge badge-info" style="font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 4px;">N/A</span>
+                    </div>
+                    <div style="display: flex; flex-direction: column; justify-content: center; align-items: center; height: 120px;">
+                        <div id="metric-quality" style="font-size: 2.5rem; font-weight: 800; color: var(--accent-green);">0.00</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">Avg Heuristic Quality Score (0.0 - 1.0)</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Alerts Panel -->
+            <div class="card">
+                <div class="card-title">🔔 Active Alert Rules Status (config/alert_rules.yaml)</div>
+                <div style="overflow-x: auto;">
+                    <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem;">
+                        <thead>
+                            <tr style="border-bottom: 2px solid var(--border-color); color: var(--text-secondary);">
+                                <th style="padding: 0.75rem 1rem;">Alert Name</th>
+                                <th style="padding: 0.75rem 1rem;">Severity</th>
+                                <th style="padding: 0.75rem 1rem;">Condition</th>
+                                <th style="padding: 0.75rem 1rem;">Current Value</th>
+                                <th style="padding: 0.75rem 1rem;">Status</th>
+                                <th style="padding: 0.75rem 1rem;">Runbook Link</th>
+                            </tr>
+                        </thead>
+                        <tbody id="alerts-table-body">
+                            <!-- Injected dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allLogs = [];
+        let activeFilter = 'ALL';
+
+        const nodeData = {
+            http: {
+                title: "HTTP Request",
+                desc: "A client initiates a request to the FastAPI application. The request body or headers might contain raw, sensitive PII data (e.g. Email addresses, phone numbers, or credit card numbers) that must be safely handled and scrubbed before writing to logs.",
+                code: `{
+  "request": {
+    "method": "POST",
+    "url": "/chat",
+    "headers": {
+      "user-agent": "Mozilla/5.0",
+      "x-request-id": "" // empty or missing
+    },
+    "body": {
+      "message": "Call me at +84 901 234 567 or email john.doe@vinuni.edu.vn",
+      "user_id": "student_101",
+      "session_id": "sess_9988"
+    }
+  }
+}`
+            },
+            middleware: {
+                title: "Correlation ID Middleware (app/middleware.py)",
+                desc: "Intercepts incoming requests. It checks for an 'x-request-id' header. If missing, it generates a unique ID in the format 'req-<8-char-hex>' using uuid4. It then binds this correlation ID to the structlog context variables for subsequent logger invocations and attaches it to the Starlette request state and response headers.",
+                code: `class CorrelationIdMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        clear_contextvars()
+        correlation_id = request.headers.get("x-request-id")
+        if not correlation_id:
+            correlation_id = f"req-{uuid.uuid4().hex[:8]}"
+        bind_contextvars(correlation_id=correlation_id)
+        # Resulting context variables:
+        # { "correlation_id": "req-8b39d10e" }`
+            },
+            context: {
+                title: "Context Binder (app/main.py / app/agent.py)",
+                desc: "Before loggers write their entries, additional request context is bound. This includes hashing user IDs (via SHA256 truncated to 12 characters) so they are non-identifiable, while keeping session IDs, active features, models, and environments attached as query metadata.",
+                code: `bind_contextvars(
+    user_id_hash=hash_user_id(body.user_id), # "student_101" -> "5d1f8876c123"
+    session_id=body.session_id,              # "sess_9988"
+    feature=body.feature,
+    model=agent.model,
+    env="dev"
+)`
+            },
+            pii: {
+                title: "🛡️ PII Scrubber (app/logging_config.py -> scrub_event)",
+                desc: "A custom structlog processor registered in our logging configuration. It intercepts every event_dict dictionary right before output formatting. It recursively scans the 'event' text and the 'payload' dictionary for regex matches of emails, Vietnamese phone numbers, CCCD, credit cards, passports, and addresses, replacing them with safe '[REDACTED_TYPE]' tags.",
+                code: `def scrub_event(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    # Event and payload dictionary before scrubbing:
+    # { "event": "request_received", "payload": { "message_preview": "Call me at +84 901 234 567" } }
+    
+    # Event and payload dictionary after regex substitutions:
+    # { 
+    #   "event": "request_received", 
+    #   "payload": { "message_preview": "Call me at [REDACTED_PHONE_VN]" } 
+    # }
+    return event_dict`
+            },
+            file: {
+                title: "JSONL File Writer (app/logging_config.py -> JsonlFileProcessor)",
+                desc: "A custom sink processor that writes logs into the structured JSON Lines file at data/logs.jsonl. This log file contains one JSON object per line, which complies with expected schemas for ingestion by monitoring and log analytics tools.",
+                code: `{"ts": "2026-06-15T08:50:00.000Z", "level": "info", "event": "request_received", "correlation_id": "req-8b39d10e", "user_id_hash": "5d1f8876c123", "session_id": "sess_9988", "service": "api", "payload": {"message_preview": "Call me at [REDACTED_PHONE_VN]"}}`
+            }
+        };
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            
+            if (tabName === 'pipeline') {
+                document.querySelectorAll('.tab')[0].classList.add('active');
+                document.getElementById('tab-pipeline').classList.add('active');
+            } else if (tabName === 'logs') {
+                document.querySelectorAll('.tab')[1].classList.add('active');
+                document.getElementById('tab-logs').classList.add('active');
+                fetchLogs();
+            } else if (tabName === 'metrics') {
+                document.querySelectorAll('.tab')[2].classList.add('active');
+                document.getElementById('tab-metrics').classList.add('active');
+                fetchMetrics();
+                fetchAlerts();
+                checkIncidentsOnLoad();
+            }
+        }
+
+        function showNodeDetail(nodeId) {
+            document.querySelectorAll('.pipeline-node').forEach(n => n.classList.remove('active'));
+            document.getElementById(`node-${nodeId}`).classList.add('active');
+
+            const data = nodeData[nodeId];
+            document.getElementById('detail-title').innerText = data.title;
+            document.getElementById('detail-desc').innerText = data.desc;
+            document.getElementById('detail-code').innerText = data.code;
+        }
+
+        function setFilter(level) {
+            activeFilter = level;
+            document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
+            
+            const btnId = `btn-${level.toLowerCase()}`;
+            document.getElementById(btnId).classList.add('active');
+            filterLogs();
+        }
+
+        function toggleRow(element) {
+            element.parentElement.classList.toggle('open');
+        }
+
+        function renderRedacted(text) {
+            if (!text) return '';
+            const pattern = /\[REDACTED_[A-Z0-9_]+\]/g;
+            return text.replace(pattern, match => `<span class="redacted-tag">${match}</span>`);
+        }
+
+        async function fetchLogs() {
+            try {
+                const response = await fetch('/api/logs');
+                if (!response.ok) throw new Error("Failed to fetch logs");
+                allLogs = await response.json();
+                
+                updateStats();
+                filterLogs();
+            } catch (err) {
+                console.error(err);
+                document.getElementById('logs-list').innerHTML = `
+                    <div style="padding: 2rem; text-align: center; color: var(--accent-red);">
+                        Error loading logs. Make sure FastAPI server is running.
+                    </div>
+                `;
+            }
+        }
+
+        function updateStats() {
+            document.getElementById('stat-total').innerText = allLogs.length;
+            
+            const errors = allLogs.filter(l => l.level && l.level.toLowerCase() === 'error').length;
+            document.getElementById('stat-errors').innerText = errors;
+
+            // Simple PII checks: counting tags or matches
+            let piiCount = 0;
+            let cids = new Set();
+            
+            allLogs.forEach(l => {
+                const raw = JSON.stringify(l);
+                const matches = raw.match(/\[REDACTED_[A-Z0-9_]+\]/g);
+                if (matches) {
+                    piiCount += matches.length;
+                }
+                if (l.correlation_id && l.correlation_id !== 'MISSING') {
+                    cids.add(l.correlation_id);
+                }
+            });
+
+            document.getElementById('stat-pii').innerText = piiCount;
+            document.getElementById('stat-cids').innerText = cids.size;
+        }
+
+        function filterLogs() {
+            const query = document.getElementById('search-bar').value.toLowerCase();
+            const listEl = document.getElementById('logs-list');
+            listEl.innerHTML = '';
+
+            const filtered = allLogs.filter(log => {
+                // Filter by level
+                if (activeFilter !== 'ALL') {
+                    if (!log.level || log.level.toUpperCase() !== activeFilter) {
+                        return false;
+                    }
+                }
+                
+                // Filter by query
+                if (query) {
+                    const raw = JSON.stringify(log).toLowerCase();
+                    return raw.includes(query);
+                }
+                
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `
+                    <div style="padding: 2rem; text-align: center; color: var(--text-secondary);">
+                        No logs match the active filter or search query.
+                    </div>
+                `;
+                return;
+            }
+
+            filtered.forEach(log => {
+                const row = document.createElement('div');
+                row.className = 'log-row';
+                
+                const level = (log.level || 'info').toLowerCase();
+                const badgeClass = level === 'error' ? 'badge-error' : (level === 'warning' ? 'badge-warn' : 'badge-info');
+                const correlationId = log.correlation_id || 'N/A';
+                const service = log.service || 'system';
+                const eventText = log.event || '';
+                const ts = log.ts || '';
+
+                // Extract fields for expanded view
+                const detailItems = [];
+                for (const [key, val] of Object.entries(log)) {
+                    if (!['ts', 'level', 'event', 'service', 'correlation_id'].includes(key)) {
+                        detailItems.push(`
+                            <div class="detail-item">
+                                <div class="detail-label">${key}</div>
+                                <div class="detail-val">${renderRedacted(JSON.stringify(val))}</div>
+                            </div>
+                        `);
+                    }
+                }
+
+                row.innerHTML = `
+                    <div class="log-header" onclick="toggleRow(this)">
+                        <div class="log-ts">${ts}</div>
+                        <div><span class="badge ${badgeClass}">${level}</span></div>
+                        <div class="log-service">${service}</div>
+                        <div class="log-cid">${correlationId}</div>
+                        <div class="log-event">${renderRedacted(eventText)}</div>
+                        <div class="expand-icon">▶</div>
+                    </div>
+                    <div class="log-detail">
+                        <div class="detail-grid">
+                            <div class="detail-item">
+                                <div class="detail-label">Correlation ID</div>
+                                <div class="detail-val" style="color: var(--accent-purple);">${correlationId}</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-label">Timestamp</div>
+                                <div class="detail-val">${ts}</div>
+                            </div>
+                            ${detailItems.join('')}
+                        </div>
+                        <div class="raw-json-title">Raw Log JSON</div>
+                        <pre class="code-preview"><code>${JSON.stringify(log, null, 2)}</code></pre>
+                    </div>
+                `;
+                
+                listEl.appendChild(row);
+            });
+        }
+
+        // Metrics & Alerts Dashboard Fetch logic
+        async function fetchMetrics() {
+            try {
+                const response = await fetch('/metrics');
+                if (!response.ok) throw new Error("Failed to fetch metrics");
+                const metrics = await response.json();
+                
+                document.getElementById('metric-traffic').innerText = metrics.traffic;
+                document.getElementById('metric-p50').innerText = metrics.latency_p50 + 'ms';
+                document.getElementById('metric-p95').innerText = metrics.latency_p95 + 'ms';
+                document.getElementById('metric-p99').innerText = metrics.latency_p99 + 'ms';
+                
+                // P95 SLO check (SLO: P95 < 2000ms, incident trigger is 5000ms)
+                const latencyStatusEl = document.getElementById('slo-latency-status');
+                if (metrics.latency_p95 > 2000 && metrics.traffic > 0) {
+                    document.getElementById('metric-p95').style.color = 'var(--accent-red)';
+                    latencyStatusEl.innerText = 'SLO BREACHED';
+                    latencyStatusEl.style.backgroundColor = 'rgba(239, 68, 68, 0.15)';
+                    latencyStatusEl.style.color = '#fca5a5';
+                    latencyStatusEl.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+                } else {
+                    document.getElementById('metric-p95').style.color = 'var(--accent-orange)';
+                    latencyStatusEl.innerText = 'SLO MET';
+                    latencyStatusEl.style.backgroundColor = 'rgba(16, 185, 129, 0.15)';
+                    latencyStatusEl.style.color = '#34d399';
+                    latencyStatusEl.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+                }
+                
+                document.getElementById('metric-total-cost').innerText = '$' + metrics.total_cost_usd.toFixed(4);
+                document.getElementById('metric-avg-cost').innerText = '$' + metrics.avg_cost_usd.toFixed(6);
+                
+                document.getElementById('metric-tokens-in').innerText = metrics.tokens_in_total;
+                document.getElementById('metric-tokens-out').innerText = metrics.tokens_out_total;
+                
+                // Error Rate calculation
+                const totalReqs = metrics.traffic;
+                const totalErrors = Object.values(metrics.error_breakdown).reduce((a, b) => a + b, 0);
+                const errorRate = totalReqs > 0 ? (totalErrors / totalReqs * 100) : 0.0;
+                const errorRateEl = document.getElementById('metric-error-rate');
+                errorRateEl.innerText = errorRate.toFixed(1) + '%';
+                
+                const errorStatusEl = document.getElementById('slo-error-status');
+                if (errorRate > 5.0 && metrics.traffic > 0) {
+                    errorRateEl.style.color = 'var(--accent-red)';
+                    errorStatusEl.innerText = 'SLO BREACHED';
+                    errorStatusEl.style.backgroundColor = 'rgba(239, 68, 68, 0.15)';
+                    errorStatusEl.style.color = '#fca5a5';
+                    errorStatusEl.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+                } else {
+                    if (errorRate > 0) {
+                        errorRateEl.style.color = 'var(--accent-orange)';
+                    } else {
+                        errorRateEl.style.color = 'var(--accent-green)';
+                    }
+                    errorStatusEl.innerText = 'SLO MET';
+                    errorStatusEl.style.backgroundColor = 'rgba(16, 185, 129, 0.15)';
+                    errorStatusEl.style.color = '#34d399';
+                    errorStatusEl.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+                }
+                
+                const breakdownEl = document.getElementById('metric-error-breakdown');
+                if (Object.keys(metrics.error_breakdown).length === 0) {
+                    breakdownEl.innerText = "No errors detected.";
+                } else {
+                    breakdownEl.innerHTML = Object.entries(metrics.error_breakdown)
+                        .map(([type, count]) => `<div>${type}: ${count} (${(count / totalReqs * 100).toFixed(1)}%)</div>`)
+                        .join('');
+                }
+                
+                const qualityEl = document.getElementById('metric-quality');
+                qualityEl.innerText = metrics.quality_avg.toFixed(2);
+                
+                const qualityStatusEl = document.getElementById('slo-quality-status');
+                if (metrics.quality_avg < 0.75 && metrics.traffic > 0) {
+                    qualityEl.style.color = 'var(--accent-red)';
+                    qualityStatusEl.innerText = 'SLO BREACHED';
+                    qualityStatusEl.style.backgroundColor = 'rgba(239, 68, 68, 0.15)';
+                    qualityStatusEl.style.color = '#fca5a5';
+                    qualityStatusEl.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+                } else {
+                    qualityEl.style.color = 'var(--accent-green)';
+                    qualityStatusEl.innerText = 'SLO MET';
+                    qualityStatusEl.style.backgroundColor = 'rgba(16, 185, 129, 0.15)';
+                    qualityStatusEl.style.color = '#34d399';
+                    qualityStatusEl.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+                }
+                
+            } catch (err) {
+                console.error("Error loading metrics:", err);
+            }
+        }
+
+        async function fetchAlerts() {
+            try {
+                const response = await fetch('/api/alerts');
+                if (!response.ok) throw new Error("Failed to fetch alerts");
+                const alerts = await response.json();
+                
+                const tableBody = document.getElementById('alerts-table-body');
+                tableBody.innerHTML = '';
+                
+                alerts.forEach(alert => {
+                    const row = document.createElement('tr');
+                    row.style.borderBottom = '1px solid var(--border-color)';
+                    
+                    const badgeClass = alert.firing ? 'badge-error' : 'badge-info';
+                    const statusText = alert.firing ? 'FIRING' : 'OK';
+                    
+                    // Format runbook link relative to root
+                    const runbookLink = alert.runbook ? `<a href="http://127.0.0.1:8000/${alert.runbook}" target="_blank" style="color: var(--accent-blue); text-decoration: none; font-weight:600;">View Runbook 📖</a>` : 'N/A';
+                    
+                    row.innerHTML = `
+                        <td style="padding: 0.75rem 1rem; font-weight: 600;">${alert.name}</td>
+                        <td style="padding: 0.75rem 1rem;"><span class="badge ${alert.severity === 'P1' ? 'badge-error' : 'badge-warn'}">${alert.severity}</span></td>
+                        <td style="padding: 0.75rem 1rem; font-family: 'Fira Code', monospace; font-size: 0.8rem; color: var(--text-secondary);">${alert.condition}</td>
+                        <td style="padding: 0.75rem 1rem; font-family: 'Fira Code', monospace; font-size: 0.8rem;">${alert.current_value}</td>
+                        <td style="padding: 0.75rem 1rem;"><span class="badge ${badgeClass}">${statusText}</span></td>
+                        <td style="padding: 0.75rem 1rem;">${runbookLink}</td>
+                    `;
+                    tableBody.appendChild(row);
+                });
+                
+            } catch (err) {
+                console.error("Error loading alerts:", err);
+            }
+        }
+
+        async function toggleIncident(name) {
+            try {
+                const healthRes = await fetch('/health');
+                const health = await healthRes.json();
+                const isActive = health.incidents[name];
+                
+                const action = isActive ? 'disable' : 'enable';
+                const response = await fetch(`/incidents/${name}/${action}`, { method: 'POST' });
+                if (!response.ok) throw new Error("Failed to toggle incident");
+                const result = await response.json();
+                
+                updateIncidentButtons(result.incidents);
+                
+                // Refresh data
+                fetchMetrics();
+                fetchAlerts();
+            } catch (err) {
+                console.error("Error toggling incident:", err);
+            }
+        }
+
+        function updateIncidentButtons(incidents) {
+            for (const [name, active] of Object.entries(incidents)) {
+                const btn = document.getElementById(`btn-inc-${name}`);
+                if (!btn) continue;
+                
+                if (active) {
+                    btn.style.background = 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(239, 68, 68, 0.4))';
+                    btn.style.color = 'white';
+                    btn.style.borderColor = 'var(--accent-red)';
+                    btn.innerText = `🔥 Active: ${name.toUpperCase()} (Click to Disable)`;
+                } else {
+                    btn.style.background = 'var(--bg-card)';
+                    btn.style.borderColor = name === 'rag_slow' ? 'var(--accent-orange)' : (name === 'tool_fail' ? 'var(--accent-red)' : 'var(--accent-purple)');
+                    btn.style.color = name === 'rag_slow' ? 'var(--accent-orange)' : (name === 'tool_fail' ? 'var(--accent-red)' : 'var(--accent-purple)');
+                    btn.innerText = name === 'rag_slow' ? '⚠️ Inject RAG Slow Incident (latency_p95 > 5s)' : 
+                                    (name === 'tool_fail' ? '🔥 Inject Tool Fail Incident (error_rate > 5%)' : 
+                                                            '💸 Inject Cost Spike Incident (hourly_cost spike)');
+                }
+            }
+        }
+
+        async function checkIncidentsOnLoad() {
+            try {
+                const healthRes = await fetch('/health');
+                const health = await healthRes.json();
+                updateIncidentButtons(health.incidents);
+            } catch (err) {
+                console.error("Error checking incidents on load:", err);
+            }
+        }
+
+        // Initialize
+        fetchLogs();
+
+        // Auto refresh every 15 seconds
+        setInterval(() => {
+            fetchLogs();
+            if (document.getElementById('tab-metrics').classList.contains('active')) {
+                fetchMetrics();
+                fetchAlerts();
+            }
+        }, 15000);
+    </script>
+</body>
+</html>
+

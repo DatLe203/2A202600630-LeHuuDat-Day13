@@ -17,3 +17,15 @@ alerts:
     type: symptom-based
     owner: finops-owner
     runbook: docs/alerts.md#3-cost-budget-spike
+  - name: low_quality_score
+    severity: P3
+    condition: quality_score_avg < 0.75 for 15m
+    type: symptom-based
+    owner: quality-assurance
+    runbook: docs/alerts.md#4-low-quality-score
+  - name: slo_breach_latency_window
+    severity: P1
+    condition: latency_p99_ms > 5000 for 5m
+    type: symptom-based
+    owner: team-oncall
+    runbook: docs/alerts.md#5-slo-breach-latency-window
